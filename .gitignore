@@ -25,3 +25,4 @@ results/demo_alerts/
 !results/alerts/.gitkeep
 !results/traces/.gitkeep
 out.mp4
+!docs/model/best.onnx

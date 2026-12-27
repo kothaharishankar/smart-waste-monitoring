@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Waste Monitoring</title>
+<meta name="description" content="Waste and bin detection with YOLOv8, rule-based overflow and dump alerts, a sliding-window event engine, SQLite logging and a Streamlit dashboard. Try the rules in your browser.">
+<meta property="og:title" content="Smart Waste Monitoring">
+<meta property="og:description" content="YOLOv8 waste and bin detection with explainable overflow and dump alerts. Interactive rule and event-engine demos.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2315803d'/%3E%3Cpath d='M10 11h12l-1 14H11zM9 8h14v2H9zM13 6h6v2h-6z' fill='white'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="#top">Smart Waste Monitoring</a>
+    <nav aria-label="Sections">
+      <a href="#how">How it works</a>
+      <a href="#detect">Try the model</a>
+      <a href="#rules">Rules demo</a>
+      <a href="#engine">Alert engine</a>
+      <a href="#results">Results</a>
+      <a href="#limits">Limitations</a>
+      <a href="#run">Run it</a>
+    </nav>
+    <button id="theme" class="icon-btn" type="button" aria-label="Toggle light or dark theme">Theme</button>
+  </div>
+</header>
+
+<main id="top">
+
+<section class="hero wrap">
+  <p class="eyebrow">Computer vision portfolio project</p>
+  <h1>Find overflowing bins and illegal dumps, and say what the waste is made of.</h1>
+  <p class="lead">One YOLOv8 model detects <strong>bins</strong> and seven <strong>waste materials</strong>. Simple geometric rules turn those boxes into <code>bin_overflowing</code> and <code>garbage_dump</code> alerts. A sliding-window engine filters out flicker, alerts are logged to SQLite, and a Streamlit dashboard shows them.</p>
+  <div class="cta">
+    <a class="btn primary" href="https://github.com/kothaharishankar/smart-waste-monitoring">View source on GitHub</a>
+    <a class="btn" href="#detect">Try the model in your browser</a>
+  </div>
+  <ul class="facts" aria-label="Key numbers">
+    <li><b>0.822</b><span>mAP50</span></li>
+    <li><b>8</b><span>classes (7 materials + bin)</span></li>
+    <li><b>~6.6k</b><span>merged images (train, val, test)</span></li>
+    <li><b>58</b><span>automated tests</span></li>
+  </ul>
+</section>
+
+<section id="how" class="wrap">
+  <h2>How it works</h2>
+  <p class="sub">Every alert starts as a frame and ends on the dashboard.</p>
+  <ol class="flow">
+    <li><b>Input</b><span>photo, video, webcam or RTSP camera</span></li>
+    <li><b>OpenCV</b><span>reads frames, about 1 per second</span></li>
+    <li><b>YOLOv8</b><span>boxes for bins and waste, with material</span></li>
+    <li><b>Frame rules</b><span>where is each item relative to the bins?</span></li>
+    <li><b>Event engine</b><span>20-frame window confirms or clears</span></li>
+    <li><b>SQLite</b><span>alert, severity, waste mix, snapshot</span></li>
+    <li class="hi"><b>Dashboard</b><span>alerts, map, trends (Streamlit)</span></li>
+  </ol>
+  <div class="grid3">
+    <article class="card"><h3>Frontend</h3><p>A Streamlit dashboard (<code>app/dashboard.py</code>) with five tabs, plus an OpenCV preview window for webcam use.</p></article>
+    <article class="card"><h3>Backend</h3><p>Plain Python modules in <code>src/</code>: detector, frame rules, event engine, pipeline, database and evaluation.</p></article>
+    <article class="card"><h3>Storage and model</h3><p>SQLite file for cameras and events. Weights trained on Google Colab and loaded from <code>models/best.pt</code>.</p></article>
+  </div>
+</section>
+
+<section id="detect" class="wrap">
+  <h2>Try the model in your browser</h2>
+  <p class="sub">The trained YOLOv8 model, converted to ONNX, runs on your own device with ONNX Runtime Web. Photos and camera frames are not uploaded anywhere. The first load downloads the model (around 45 MB); your browser then keeps it.</p>
+
+  <div class="sim">
+    <div class="sim-stage">
+      <canvas id="d_canvas" width="960" height="420" aria-label="Detection result"></canvas>
+    </div>
+    <div class="sim-side">
+      <div id="d_verdict" class="verdict" role="status" aria-live="polite">Waiting for an image<small>The verdict appears here.</small></div>
+      <p id="d_counts" class="detail"></p>
+      <p id="d_detail" class="detail"></p>
+      <div class="presets">
+        <button class="btn sm primary" id="d_load" type="button">Load model</button>
+        <button class="btn sm" id="d_fileBtn" type="button" disabled>Upload a photo</button>
+        <button class="btn sm" id="d_cam" type="button" disabled>Use my camera</button>
+        <input id="d_file" type="file" accept="image/*" hidden>
+      </div>
+      <div class="sliders">
+        <label>confidence threshold <output id="o_dconf"></output><input id="d_conf" type="range" min="0.05" max="0.9" step="0.05" value="0.30"></label>
+      </div>
+      <p id="d_status" class="detail" role="status" aria-live="polite">Press Load model to start.</p>
+      <p class="small">The verdict uses the thresholds from the rules demo below. The model works best with a few items on a plain background. Cluttered street scenes are weak (see limitations).</p>
+    </div>
+  </div>
+</section>
+
+<section id="rules" class="wrap">
+  <h2>Try the alert rules</h2>
+  <p class="sub">This runs the same decision logic as <code>src/segregate.py</code>, re-written in JavaScript. Drag the waste boxes and the bin, change the thresholds, and watch the verdict. Double-click a waste box to delete it.</p>
+
+  <div class="sim">
+    <div class="sim-stage">
+      <canvas id="simCanvas" width="720" height="420" aria-label="Interactive scene with a bin and waste items"></canvas>
+      <div class="legend" aria-hidden="true">
+        <span><i class="k in"></i>inside bin</span>
+        <span><i class="k near"></i>just outside (overflow)</span>
+        <span><i class="k loose"></i>loose (dump)</span>
+      </div>
+    </div>
+    <div class="sim-side">
+      <div id="verdict" class="verdict" role="status" aria-live="polite"></div>
+      <p id="detail" class="detail"></p>
+      <div class="presets">
+        <button class="btn sm" type="button" data-preset="normal">Normal bin</button>
+        <button class="btn sm" type="button" data-preset="overflow">Overflowing bin</button>
+        <button class="btn sm" type="button" data-preset="dump">Garbage dump</button>
+      </div>
+      <div class="add">
+        <label for="matSel">Add waste item</label>
+        <select id="matSel"></select>
+        <button class="btn sm" id="addItem" type="button">Add</button>
+      </div>
+      <div class="sliders">
+        <label>bin_pad <output id="o_pad"></output><input id="s_pad" type="range" min="0" max="1" step="0.05" value="0.35"></label>
+        <label>min_overflow_items <output id="o_ovf"></output><input id="s_ovf" type="range" min="1" max="6" step="1" value="2"></label>
+        <label>min_items <output id="o_min"></output><input id="s_min" type="range" min="1" max="8" step="1" value="3"></label>
+        <label>min_area <output id="o_area"></output><input id="s_area" type="range" min="0.5" max="12" step="0.5" value="2"></label>
+      </div>
+    </div>
+  </div>
+
+  <table class="rules">
+    <thead><tr><th>Where the waste is</th><th>Meaning</th><th>Alert</th></tr></thead>
+    <tbody>
+      <tr><td>Centre inside a bin box</td><td>Normal, bins hold waste</td><td>none</td></tr>
+      <tr><td>Just outside a bin: at least <code>min_overflow_items</code> items inside the bin box grown by <code>bin_pad</code></td><td>The bin is overflowing</td><td><code>bin_overflowing</code></td></tr>
+      <tr><td>Far from every bin: at least <code>min_items</code> items, or at least <code>min_area</code> of the frame</td><td>Illegal dump</td><td><code>garbage_dump</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="engine" class="wrap">
+  <h2>Why a sliding-window event engine?</h2>
+  <p class="sub">A detector flickers: one frame says dump, the next says clean. The engine keeps the last 20 samples and only confirms an alert when 70% of them are flagged. It clears when 20% or fewer are. This is the <code>SpotState</code> logic from <code>src/events.py</code>.</p>
+
+  <div class="eng">
+    <div id="cells" class="cells" aria-label="Last 20 samples"></div>
+    <div class="eng-row">
+      <div class="stat"><span>State</span><b id="e_state" class="pill">normal</b></div>
+      <div class="stat"><span>Flagged in window</span><b id="e_ratio">0%</b></div>
+      <div class="stat"><span>Raw alerts (every flag)</span><b id="e_raw">0</b></div>
+      <div class="stat"><span>Engine alerts</span><b id="e_eng">0</b></div>
+    </div>
+    <p id="e_note" class="detail"></p>
+    <div class="eng-ctl">
+      <button class="btn sm" id="e_play" type="button">Play noisy stream</button>
+      <button class="btn sm" id="e_flag" type="button">Add flagged frame</button>
+      <button class="btn sm" id="e_clean" type="button">Add clean frame</button>
+      <button class="btn sm" id="e_reset" type="button">Reset</button>
+      <label class="inline">Chance a frame is flagged <output id="o_p">30%</output><input id="s_p" type="range" min="0" max="100" step="5" value="30"></label>
+    </div>
+  </div>
+  <p class="sub small">Raw alerts count every time the detector flips from clean to flagged. At 30% the engine should stay quiet; raise it to about 90% and it confirms one alert, then clears it after the stream turns clean.</p>
+</section>
+
+<section id="results" class="wrap">
+  <h2>Results</h2>
+  <p class="sub">YOLOv8s fine-tuned on Google Colab (T4 GPU): 30 epochs, batch 16, image size 640, AdamW, about 0.7 hours. Three public datasets merged with a reviewable class map (train 5873, val 465, test 284 images).</p>
+  <div class="metrics">
+    <div><b>0.822</b><span>mAP50</span></div>
+    <div><b>0.597</b><span>mAP50-95</span></div>
+    <div><b>0.876</b><span>precision</span></div>
+    <div><b>0.741</b><span>recall</span></div>
+  </div>
+
+  <div class="two">
+    <div>
+      <h3>mAP50 by class</h3>
+      <ul class="bars" id="classBars">
+        <li style="--v:.995"><span>bin</span><i></i><em>0.995</em></li>
+        <li style="--v:.885"><span>plastic</span><i></i><em>0.885</em></li>
+        <li style="--v:.883"><span>paper</span><i></i><em>0.883</em></li>
+        <li style="--v:.856"><span>metal</span><i></i><em>0.856</em></li>
+        <li style="--v:.784"><span>glass</span><i></i><em>0.784</em></li>
+        <li style="--v:.740"><span>organic</span><i></i><em>0.740</em></li>
+        <li style="--v:.608"><span>cardboard</span><i></i><em>0.608</em></li>
+      </ul>
+      <p class="small">The bin score is inflated: near-duplicate frames of the same scenes appear on both sides of the split.</p>
+    </div>
+    <div>
+      <h3>How the score improved (mAP50)</h3>
+      <ul class="bars">
+        <li style="--v:.777"><span>7 materials</span><i></i><em>0.777</em></li>
+        <li style="--v:.785"><span>+ bin class</span><i></i><em>0.785</em></li>
+        <li style="--v:.822"><span>+ overflow data</span><i></i><em>0.822</em></li>
+      </ul>
+      <p class="small">A larger model (YOLOv8m) did not help, which points to training data, not model size, as the limit.</p>
+      <h3>Class balance (boxes)</h3>
+      <p class="small">bin 4851 &middot; paper 1096 &middot; plastic 798 &middot; glass 309 &middot; metal 295 &middot; organic 196 &middot; cardboard 174</p>
+    </div>
+  </div>
+</section>
+
+<section id="limits" class="wrap">
+  <h2>Honest limitations</h2>
+  <ul class="limits">
+    <li><b>Cluttered street scenes are weak.</b> Piles of black bags, dumpsters and mixed rubbish were barely in the training data, so the model often finds the bin but misses the waste around it.</li>
+    <li><b>Overflow is a rule, not a learned class.</b> Thresholds must be tuned per camera, and it does not measure how full a closed bin is.</li>
+    <li><b>Materials get confused at a distance</b> (plastic, glass, metal). Cardboard is the weakest class with the fewest examples.</li>
+    <li><b>Missed bins cause false dumps.</b> If a bin is not detected, nearby waste counts as loose.</li>
+    <li><b>Demo scope.</b> No authentication, no REST API, no cloud backend. The browser demo runs the model on your device (slower than a GPU); the Streamlit dashboard and video pipeline run from the repository.</li>
+  </ul>
+</section>
+
+<section id="run" class="wrap">
+  <h2>Run it yourself</h2>
+  <pre><code>git clone https://github.com/kothaharishankar/smart-waste-monitoring
+cd smart-waste-monitoring
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python -m pytest
+
+# after training (notebooks/train_colab.ipynb) put best.pt in models/
+python scripts/predict_image.py --source photos
+python -m src.pipeline --video 0 --show
+python -m streamlit run app/dashboard.py</code></pre>
+  <h3>Stack</h3>
+  <p class="chips"><span>Python</span><span>YOLOv8 (Ultralytics)</span><span>OpenCV</span><span>NumPy</span><span>pandas</span><span>SQLite</span><span>Streamlit</span><span>folium</span><span>PyYAML</span><span>pytest</span><span>Google Colab</span></p>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><b>Credits.</b> Detector: <a href="https://github.com/ultralytics/ultralytics">Ultralytics YOLOv8</a> (AGPL-3.0). Training data: three public datasets from <a href="https://universe.roboflow.com">Roboflow Universe</a> under CC BY 4.0 (<i>waste_yolov</i>, <i>Trash_bin_detection</i>, <i>garbage can overflow</i>); images are not redistributed here.</p>
+    <p>Built by Kotha Harishankar &middot; <a href="https://github.com/kothaharishankar">GitHub</a> &middot; <a href="https://github.com/kothaharishankar/smart-waste-monitoring/blob/main/LICENSE">MIT license</a></p>
+  </div>
+</footer>
+
+<script src="script.js"></script>
+<script src="detect.js"></script>
+</body>
+</html>
